@@ -1,11 +1,26 @@
-// models/Fee.js
-import mongoose from 'mongoose';
+import mongoose from "mongoose";
 
-const FeeSchema = new mongoose.Schema({
-  name: { type: String, required: true },
+const feeSchema = new mongoose.Schema({
+  studentId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  studentName: { type: String, required: true },
+  studentEmail: { type: String, required: true },
+  feeType: { 
+    type: String, 
+    enum: ["tuition", "exam", "library", "sports", "other"], 
+    required: true 
+  },
   amount: { type: Number, required: true },
-  description: { type: String },
-  dueDate: { type: Date }
-});
+  dueDate: { type: Date, required: true },
+  status: { 
+    type: String, 
+    enum: ["pending", "paid", "overdue", "partial"], 
+    default: "pending" 
+  },
+  amountPaid: { type: Number, default: 0 },
+  paymentDate: { type: Date },
+  paymentMethod: { type: String, enum: ["cash", "card", "bank_transfer", "online"] },
+  receiptNumber: { type: String },
+  notes: { type: String },
+}, { timestamps: true });
 
-export default mongoose.model('Fee', FeeSchema);
+export const Fee = mongoose.model("Fee", feeSchema);

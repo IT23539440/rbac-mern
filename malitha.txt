@@ -1,0 +1,825 @@
+import { Subject } from "../models/Subject.js";
+
+
+// Create a new subject
+exports.createSubject = async (req, res) => {
+  try {
+    const { name, code, teacherIds, studentIds, description, department } = req.body;
+
+    const subject = new Subject({
+      name,
+      code,
+      teacherIds,
+      studentIds,
+      description,
+      department,
+    });
+
+    await subject.save();
+    res.status(201).json(subject);
+  } catch (err) {
+    console.error(err);
+    res.status(400).json({ message: err.message });
+  }
+};
+
+// Get all subjects
+exports.getSubjects = async (req, res) => {
+  try {
+    // Populate teachers & students if needed
+    const subjects = await Subject.find()
+      .populate("teacherIds", "firstName lastName email")
+      .populate("studentIds", "firstName lastName email");
+
+    res.json(subjects);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// Get single subject by ID
+exports.getSubjectById = async (req, res) => {
+  try {
+    const subject = await Subject.findById(req.params.id)
+      .populate("teacherIds", "firstName lastName email")
+      .populate("studentIds", "firstName lastName email");
+    if (!subject) return res.status(404).json({ message: "Subject not found" });
+    res.json(subject);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// Update a subject
+exports.updateSubject = async (req, res) => {
+  try {
+    const { name, code, teacherIds, studentIds, description, department } = req.body;
+
+    const subject = await Subject.findByIdAndUpdate(
+      req.params.id,
+      { name, code, teacherIds, studentIds, description, department },
+      { new: true } // return updated doc
+    );
+
+    if (!subject) return res.status(404).json({ message: "Subject not found" });
+    res.json(subject);
+  } catch (err) {
+    console.error(err);
+    res.status(400).json({ message: err.message });
+  }
+};
+
+// Delete a subject
+exports.deleteSubject = async (req, res) => {
+  try {
+    const subject = await Subject.findByIdAndDelete(req.params.id);
+    if (!subject) return res.status(404).json({ message: "Subject not found" });
+    res.json({ message: "Subject deleted successfully" });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: err.message });
+  }
+};
+
+
+import mongoose from "mongoose";
+
+const subjectSchema = new mongoose.Schema({
+  name: { type: String, required: true },
+  code: { type: String, required: true, unique: true },
+  teacherIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+  studentIds: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+  description: { type: String, default: "" },
+  department: { type: String, default: "" },
+}, { timestamps: true });
+
+export const Subject = mongoose.model("Subject", subjectSchema);
+
+import mongoose from "mongoose";
+
+const teacherSchema = new mongoose.Schema({
+  name: { type: String, required: true },
+  email: { type: String, required: true, unique: true },
+  password: { type: String, required: true },
+  role: { type: String, default: "teacher" },
+}, { timestamps: true });
+
+export const Teacher = mongoose.model("Teacher", teacherSchema);
+
+// src/components/subject/SubjectForm.jsx
+import React, { useState, useEffect } from "react";
+import apiClient from "../../api/apiClient";
+
+export default function SubjectForm({ subject = null, onSuccess }) {
+  const [formData, setFormData] = useState({
+    name: "",
+    code: "",
+    description: "",
+    department: "",
+    teacherIds: [],
+  });
+
+  const [teachers, setTeachers] = useState([]);
+
+  useEffect(() => {
+    const fetchTeachers = async () => {
+      try {
+        const { data } = await apiClient.get("/users?role=teacher");
+        setTeachers(data);
+      } catch (err) {
+        console.error("Error fetching teachers:", err);
+      }
+    };
+    fetchTeachers();
+  }, []);
+
+  useEffect(() => {
+    if (subject) {
+      setFormData({
+        name: subject.name || "",
+        code: subject.code || "",
+        description: subject.description || "",
+        department: subject.department || "",
+        teacherIds: subject.teacherIds || [],
+      });
+    }
+  }, [subject]);
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData({ ...formData, [name]: value });
+  };
+
+  const handleTeacherChange = (e) => {
+    const options = Array.from(e.target.selectedOptions).map((opt) => opt.value);
+    setFormData({ ...formData, teacherIds: options });
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    try {
+      if (subject?._id) {
+        await apiClient.put(`/subjects/${subject._id}`, formData);
+      } else {
+        await apiClient.post("/subjects", formData);
+      }
+      setFormData({
+        name: "",
+        code: "",
+        description: "",
+        department: "",
+        teacherIds: [],
+      });
+      onSuccess();
+    } catch (err) {
+      console.error(err);
+      alert("Error saving subject.");
+    }
+  };
+
+  const inputStyle = {
+    width: "100%",
+    padding: "10px",
+    marginBottom: "10px",
+    borderRadius: "6px",
+    border: "1px solid #ccc",
+  };
+  const textareaStyle = { ...inputStyle, minHeight: "60px" };
+  const buttonStyle = {
+    padding: "10px 20px",
+    backgroundColor: "#1976d2",
+    color: "#fff",
+    border: "none",
+    borderRadius: "6px",
+    cursor: "pointer",
+  };
+
+  return (
+    <form onSubmit={handleSubmit} style={{ maxWidth: "600px", margin: "auto" }}>
+      <h2 style={{ textAlign: "center", color: "#1976d2" }}>
+        {subject ? "Edit Subject" : "Add Subject"}
+      </h2>
+
+      <input
+        style={inputStyle}
+        name="name"
+        placeholder="Subject Name"
+        value={formData.name}
+        onChange={handleChange}
+        required
+      />
+      <input
+        style={inputStyle}
+        name="code"
+        placeholder="Subject Code"
+        value={formData.code}
+        onChange={handleChange}
+        required
+      />
+      <input
+        style={inputStyle}
+        name="department"
+        placeholder="Department"
+        value={formData.department}
+        onChange={handleChange}
+      />
+      <textarea
+        style={textareaStyle}
+        name="description"
+        placeholder="Description"
+        value={formData.description}
+        onChange={handleChange}
+      />
+      <label>Assign Teachers:</label>
+      <select
+        style={inputStyle}
+        multiple
+        value={formData.teacherIds}
+        onChange={handleTeacherChange}
+      >
+        {teachers.map((t) => (
+          <option key={t._id} value={t._id}>
+            {t.firstName} {t.lastName}
+          </option>
+        ))}
+      </select>
+      <div style={{ textAlign: "center", marginTop: "15px" }}>
+        <button type="submit" style={buttonStyle}>
+          {subject ? "Update" : "Add"} Subject
+        </button>
+      </div>
+    </form>
+  );
+}
+// src/components/subject/Subjects.jsx
+import React, { useEffect, useState } from "react";
+import apiClient from "../../api/apiClient";
+import SubjectForm from "./SubjectForm";
+import SubjectTable from "./SubjectTable";
+
+const Subjects = ({ teachers, students, userRole, userId }) => {
+  const [subjects, setSubjects] = useState([]);
+  const [editingSubject, setEditingSubject] = useState(null);
+
+  const fetchSubjects = async () => {
+    const { data } = await apiClient.get("/subjects");
+    if (userRole === "teacher") {
+      setSubjects(data.filter(s => s.teacherIds.includes(userId)));
+    } else if (userRole === "student") {
+      setSubjects(data.filter(s => s.studentIds.includes(userId)));
+    } else {
+      setSubjects(data);
+    }
+  };
+
+  const handleDelete = async (id) => {
+    await apiClient.delete(`/subjects/${id}`);
+    fetchSubjects();
+  };
+
+  useEffect(() => {
+    fetchSubjects();
+  }, []);
+
+  return (
+    <div>
+      <h2>Subjects</h2>
+      <SubjectForm
+        subject={editingSubject}
+        onSuccess={() => { setEditingSubject(null); fetchSubjects(); }}
+        teachers={teachers}
+        students={students}
+      />
+      <SubjectTable
+        subjects={subjects}
+        onEdit={setEditingSubject}
+        onDelete={handleDelete}
+      />
+    </div>
+  );
+};
+
+export default Subjects;
+// src/components/subject/SubjectTable.jsx
+import React from "react";
+
+export default function SubjectTable({ subjects, onEdit, onDelete }) {
+  return (
+    <table style={{ width: "100%", borderCollapse: "collapse", marginTop: "20px" }}>
+      <thead style={{ backgroundColor: "#1976d2", color: "#fff" }}>
+        <tr>
+          <th>Name</th>
+          <th>Code</th>
+          <th>Department</th>
+          <th>Description</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {subjects.length === 0 ? (
+          <tr>
+            <td colSpan="5" style={{ textAlign: "center", padding: "15px" }}>
+              No subjects found
+            </td>
+          </tr>
+        ) : (
+          subjects.map((sub) => (
+            <tr key={sub._id} style={{ borderBottom: "1px solid #ddd" }}>
+              <td>{sub.name}</td>
+              <td>{sub.code}</td>
+              <td>{sub.department || "-"}</td>
+              <td>{sub.description || "-"}</td>
+              <td>
+                <button
+                  style={{ marginRight: "5px" }}
+                  onClick={() => onEdit(sub)}
+                >
+                  Edit
+                </button>
+                <button onClick={() => onDelete(sub._id)}>Delete</button>
+              </td>
+            </tr>
+          ))
+        )}
+      </tbody>
+    </table>
+  );
+}
+import React, { useEffect, useState } from "react";
+import SubjectForm from "../../components/subjects/SubjectForm";
+import SubjectTable from "../../components/subjects/SubjectTable";
+import apiClient from "../../api/apiClient";
+
+export default function ManageSubject() {
+  const [subjects, setSubjects] = useState([]);
+  const [editingSubject, setEditingSubject] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  // Fetch all subjects from backend
+  const fetchSubjects = async () => {
+    setLoading(true);
+    try {
+      const { data } = await apiClient.get("/subjects");
+      setSubjects(data);
+    } catch (err) {
+      console.error("Error fetching subjects:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchSubjects();
+  }, []);
+
+  // Handle delete
+  const handleDelete = async (id) => {
+    if (!window.confirm("Are you sure you want to delete this subject?")) return;
+    try {
+      await apiClient.delete(`/subjects/${id}`);
+      fetchSubjects(); // refresh table
+    } catch (err) {
+      console.error("Error deleting subject:", err);
+    }
+  };
+
+  // Handle form success (add/update)
+  const handleFormSuccess = () => {
+    setEditingSubject(null); // clear edit state
+    fetchSubjects();          // refresh table
+  };
+
+  return (
+    <div style={{ maxWidth: "1000px", margin: "auto", padding: "20px" }}>
+      <h2 style={{ color: "#1976d2", textAlign: "center", marginBottom: "30px" }}>
+        Manage Subjects
+      </h2>
+
+      {/* Subject Form */}
+      <div style={{ marginBottom: "40px" }}>
+        <SubjectForm
+          subject={editingSubject}
+          onSuccess={handleFormSuccess}
+        />
+      </div>
+
+      {/* Subject Table */}
+      <div>
+        <h3 style={{ color: "#1976d2", marginBottom: "15px" }}>Subject List</h3>
+        {loading ? (
+          <p>Loading subjects...</p>
+        ) : (
+          <SubjectTable
+            subjects={subjects}
+            onEdit={(sub) => setEditingSubject(sub)}
+            onDelete={handleDelete}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+
+// src/pages/teacher/ManageSubject.jsx
+import React, { useState, useEffect } from "react";
+import SubjectForm from "../../components/subjects/SubjectForm";
+import SubjectTable from "../../components/subjects/SubjectTable";
+import apiClient from "../../api/apiClient"; // your axios instance
+
+export default function ManageSubject() {
+  const [subjects, setSubjects] = useState([]);
+  const [editingSubject, setEditingSubject] = useState(null);
+
+  // Fetch all subjects
+  const fetchSubjects = async () => {
+    try {
+      const { data } = await apiClient.get("/subjects");
+      setSubjects(data);
+    } catch (err) {
+      console.error("Error fetching subjects:", err);
+    }
+  };
+
+  useEffect(() => {
+    fetchSubjects();
+  }, []);
+
+  // Delete subject
+  const handleDelete = async (id) => {
+    try {
+      await apiClient.delete(`/subjects/${id}`);
+      fetchSubjects(); // refresh list
+    } catch (err) {
+      console.error("Error deleting subject:", err);
+    }
+  };
+
+  return (
+    <div>
+      <h2>Manage Subjects..............</h2>
+
+      {/* Subject Form */}
+      <SubjectForm
+        subject={editingSubject}
+        onSuccess={() => {
+          setEditingSubject(null);
+          fetchSubjects();
+        }}
+      />
+
+      {/* Subject Table */}
+      <SubjectTable
+        subjects={subjects}
+        onEdit={(subject) => setEditingSubject(subject)}
+        onDelete={handleDelete}
+      />
+    </div>
+  );
+}
+
+
+import React, { useState, useEffect } from "react";
+import { Routes, Route, useNavigate } from "react-router-dom";
+import ManageSubject from "./ManageSubjects";
+import ManageExam from "./ManageExam";
+import Inquiries from "./Inquiries"; // Component that accepts inquiries as props
+import axios from "axios";
+
+export default function TeacherDashboard() {
+  const navigate = useNavigate();
+  const [activePage, setActivePage] = useState("manage-subject");
+
+  // --- State for inquiries ---
+  const [inquiries, setInquiries] = useState([]);
+
+  // --- Fetch inquiries from backend ---
+  const fetchInquiries = async () => {
+    try {
+      const res = await axios.get("/api/inquiries"); // Teacher/Admin endpoint
+      setInquiries(res.data);
+    } catch (err) {
+      console.error("Error fetching inquiries:", err);
+    }
+  };
+
+  // Fetch inquiries whenever the inquiries page is active
+  useEffect(() => {
+    if (activePage === "inquiries") {
+      fetchInquiries();
+    }
+  }, [activePage]);
+
+  const sidebarItems = [
+    { label: "Manage Subjects", page: "manage-subject", icon: "📚" },
+    { label: "Manage Exams", page: "manage-exam", icon: "📝" },
+    { label: "Student Inquiries", page: "inquiries", icon: "💬" },
+  ];
+
+  const handleNavigate = (page) => {
+    setActivePage(page);
+    navigate(`/teacher/${page}`);
+  };
+
+  const sidebarStyle = {
+    flex: "0 0 220px",
+    padding: "20px",
+    display: "flex",
+    flexDirection: "column",
+    gap: "10px",
+    backgroundColor: "#f5f5f5",
+    minHeight: "100vh",
+  };
+
+  const sidebarItemStyle = (isActive) => ({
+    backgroundColor: isActive ? "#1976d2" : "#fff",
+    color: isActive ? "#fff" : "#000",
+    padding: "12px",
+    borderRadius: "8px",
+    cursor: "pointer",
+    display: "flex",
+    alignItems: "center",
+    gap: "10px",
+    fontWeight: "bold",
+  });
+
+  const mainStyle = {
+    flex: "1 1 auto",
+    padding: "20px",
+    backgroundColor: "#e6f0ff",
+    minHeight: "100vh",
+  };
+
+  return (
+    <div style={{ display: "flex", fontFamily: "Arial, sans-serif" }}>
+      {/* Sidebar */}
+      <aside style={sidebarStyle}>
+        <div style={{ fontWeight: "bold", marginBottom: "20px", fontSize: "18px" }}>
+          Teacher Panel
+        </div>
+        {sidebarItems.map((item) => (
+          <div
+            key={item.page}
+            style={sidebarItemStyle(activePage === item.page)}
+            onClick={() => handleNavigate(item.page)}
+          >
+            <span>{item.icon}</span> {item.label}
+          </div>
+        ))}
+      </aside>
+
+      {/* Main Content */}
+      <div style={mainStyle}>
+        <Routes>
+          <Route path="manage-subject" element={<ManageSubject />} />
+          <Route path="manage-exam" element={<ManageExam />} />
+          {/* Pass inquiries as props */}
+          <Route path="inquiries" element={<Inquiries inquiries={inquiries} />} />
+          <Route path="*" element={<ManageSubject />} />
+        </Routes>
+      </div>
+    </div>
+  );
+}
+
+
+import React, { useEffect, useState } from "react";
+import SubjectForm from "../../components/subjects/SubjectForm";
+import SubjectTable from "../../components/subjects/SubjectTable";
+import apiClient from "../../api/apiClient";
+
+export default function ManageSubject() {
+  const [subjects, setSubjects] = useState([]);
+  const [editingSubject, setEditingSubject] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  // Fetch all subjects from backend
+  const fetchSubjects = async () => {
+    setLoading(true);
+    try {
+      const { data } = await apiClient.get("/subjects");
+      setSubjects(data);
+    } catch (err) {
+      console.error("Error fetching subjects:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchSubjects();
+  }, []);
+
+  // Handle delete
+  const handleDelete = async (id) => {
+    if (!window.confirm("Are you sure you want to delete this subject?")) return;
+    try {
+      await apiClient.delete(`/subjects/${id}`);
+      fetchSubjects(); // refresh table
+    } catch (err) {
+      console.error("Error deleting subject:", err);
+    }
+  };
+
+  // Handle form success (add/update)
+  const handleFormSuccess = () => {
+    setEditingSubject(null); // clear edit state
+    fetchSubjects();          // refresh table
+  };
+
+  return (
+    <div style={{ maxWidth: "1000px", margin: "auto", padding: "20px" }}>
+      <h2 style={{ color: "#1976d2", textAlign: "center", marginBottom: "30px" }}>
+        Manage Subjects
+      </h2>
+
+      {/* Subject Form */}
+      <div style={{ marginBottom: "40px" }}>
+        <SubjectForm
+          subject={editingSubject}
+          onSuccess={handleFormSuccess}
+        />
+      </div>
+
+      {/* Subject Table */}
+      <div>
+        <h3 style={{ color: "#1976d2", marginBottom: "15px" }}>Subject List</h3>
+        {loading ? (
+          <p>Loading subjects...</p>
+        ) : (
+          <SubjectTable
+            subjects={subjects}
+            onEdit={(sub) => setEditingSubject(sub)}
+            onDelete={handleDelete}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+
+import React from "react";
+import { Navigate } from "react-router-dom";
+
+const TeacherRoute = ({ children }) => {
+  const user = JSON.parse(localStorage.getItem("user"));
+
+  if (!user || user.role !== "teacher") {
+    return <Navigate to="/" />;
+  }
+
+  return children;
+};
+
+export default TeacherRoute;
+
+
+import React, { useEffect, useState } from "react";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import Login from "./pages/Login";
+import DashboardRedirect from "./components/DashboardRedirect";
+
+// Admin Pages
+import AdminDashboard from "./pages/admin/AdminDashboard";
+import ManageStudents from "./pages/admin/ManageStudents";
+import ManageTeachers from "./pages/admin/ManageTeachers";
+import AdminRoute from "./routes/AdminRoute";
+import TeacherRoute from "./routes/TeacherRoute";
+import StudentRoute from "./routes/StudentRoute";
+// Teacher Pages
+import TeacherDashboard from "./pages/teacher/TeacherDashboard";
+import ManageSubject from "./pages/teacher/ManageSubjects";
+import ManageExam from "./pages/teacher/ManageExam";
+
+// Student Pages
+import StudentDashboard from "./pages/student/StudentDashboard";
+import CreateInquiry from "./pages/student/CreateInquiry";
+
+// Finance Pages
+import FinanceDashboard from "./pages/finance/FinanceDashboard";
+
+function App() {
+  const [currentUser, setCurrentUser] = useState(null);
+
+  // Load user from localStorage on app start
+  useEffect(() => {
+    const user = localStorage.getItem("user");
+    if (user) setCurrentUser(JSON.parse(user));
+  }, []);
+
+  return (
+    <BrowserRouter>
+      <Routes>
+        {/* Public Route */}
+        <Route path="/" element={<Login setCurrentUser={setCurrentUser} />} />
+
+        {/* Dashboard Redirect */}
+        <Route
+          path="/dashboard"
+          element={
+            currentUser ? (
+              <DashboardRedirect user={currentUser} />
+            ) : (
+              <Navigate to="/" />
+            )
+          }
+        />
+
+        {/* Admin Routes */}
+        <Route
+          path="/admin/dashboard"
+          element={
+            <AdminRoute>
+              <AdminDashboard />
+            </AdminRoute>
+          }
+        />
+        <Route
+          path="/admin/manage-students"
+          element={
+            <AdminRoute>
+              <ManageStudents />
+            </AdminRoute>
+          }
+        />
+        <Route
+          path="/admin/manage-users"
+          element={
+            <AdminRoute>
+              <ManageTeachers />
+            </AdminRoute>
+          }
+        />
+
+        {/* Teacher Routes */}
+        <Route path="/teacher/dashboard" element={<TeacherDashboard />} />
+        <Route path="/teacher/manage-subject" element={<ManageSubject />} />
+        <Route path="/teacher/manage-exam" element={<ManageExam />} />
+
+        {/* Student Routes */}
+        <Route path="/student-dashboard" element={<StudentDashboard />} />
+        <Route path="/student/create-inquiry" element={<CreateInquiry />} />
+
+        {/* Finance Route */}
+        <Route path="/finance/dashboard" element={<FinanceDashboard />} />
+
+
+        <Route
+  path="/teacher/dashboard"
+  element={
+    <TeacherRoute>
+      <TeacherDashboard />
+    </TeacherRoute>
+  }
+/>
+<Route
+  path="/teacher/manage-subject"
+  element={
+    <TeacherRoute>
+      <ManageSubject />
+    </TeacherRoute>
+  }
+/>
+<Route
+  path="/teacher/manage-exam"
+  element={
+    <TeacherRoute>
+      <ManageExam />
+    </TeacherRoute>
+  }
+/>
+
+// Student Routes
+<Route
+  path="/student-dashboard"
+  element={
+    <StudentRoute>
+      <StudentDashboard />
+    </StudentRoute>
+  }
+/>
+<Route
+  path="/student/create-inquiry"
+  element={
+    <StudentRoute>
+      <CreateInquiry />
+    </StudentRoute>
+  }
+/>
+        {/* Fallback */}
+        <Route path="*" element={<Navigate to="/" />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}
+
+export default App;
+
+
+
+
+
+
